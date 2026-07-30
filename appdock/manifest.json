@@ -1,5 +1,5 @@
 {
-  "contract_version": "3.0",
+  "contract_version": "4.0",
   "identity": {
     "world_id": "stratbox",
     "world_name": "Strategy Box",
@@ -32,7 +32,7 @@
     {
       "package_ref": "stratbox_windows_package",
       "source_id": "manifest_source",
-      "package_identity": {
+      "package_requirement": {
         "package_id": "stratbox-windows",
         "package_version": "0.1.0"
       },
@@ -42,7 +42,7 @@
     {
       "package_ref": "stratbox_core_package",
       "source_id": "stratbox_core_source",
-      "package_identity": {
+      "package_requirement": {
         "package_id": "stratbox",
         "package_version": "0.2.1"
       },
