@@ -44,16 +44,14 @@ def _dependency_startup_error(exc: ModuleNotFoundError) -> AppStartupError:
 
 def main(argv: list[str] | None = None, *, launch_origin: str = 'standalone') -> int:
     args = _build_parser().parse_args(argv)
-    allow_missing_runtime_dependencies = bool(args.diagnose or args.no_gui)
 
     try:
         build_app_context, build_operation_registry, run_operation_by_id = _load_runtime_components()
         context = build_app_context(
             standalone_dev_root=args.standalone_dev_root,
             launch_origin=launch_origin,
-            allow_missing_runtime_dependencies=allow_missing_runtime_dependencies,
         )
-        registry = build_operation_registry(context)
+        registry = build_operation_registry(context, include_analytical=False)
     except ModuleNotFoundError as exc:
         error = _dependency_startup_error(exc)
         print(f'ERROR: {error}')

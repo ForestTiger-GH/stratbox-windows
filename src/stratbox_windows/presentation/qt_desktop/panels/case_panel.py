@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
 from stratbox_windows.application.artifacts.store import ArtifactStore
@@ -11,6 +11,9 @@ from stratbox_windows.adapters.desktop_host.services import PlatformServices
 
 
 class CasePanel(QWidget):
+    artifact_open_requested = Signal(str)
+    cancel_requested = Signal(str)
+
     def __init__(
         self,
         *,
@@ -50,6 +53,10 @@ class CasePanel(QWidget):
         self.open_artifact_button.setObjectName('secondaryActionButton')
         self.open_artifact_button.clicked.connect(self._open_first_artifact)
         layout.addWidget(self.open_artifact_button)
+        self.cancel_button = QPushButton('Отменить выполнение')
+        self.cancel_button.setObjectName('secondaryActionButton')
+        self.cancel_button.clicked.connect(self._request_cancel)
+        layout.addWidget(self.cancel_button)
         self.refresh()
 
     def set_case_id(self, case_id: str | None) -> None:
@@ -62,6 +69,7 @@ class CasePanel(QWidget):
             self.summary.setText('Кейс не выбран. Выберите карточку запуска в центральной истории.')
             self.open_log_button.setEnabled(False)
             self.open_artifact_button.setEnabled(False)
+            self.cancel_button.setVisible(False)
             return
         case = self._case_store.get(self._case_id)
         artifacts = self._artifact_store.by_case(case.case_id)
@@ -73,14 +81,27 @@ class CasePanel(QWidget):
             f'Статус: {case.status}{duration}\n'
             f'Автор: {case.author_label or "Пользователь"}\n'
             f'Параметры: {case.short_params_text()}\n'
-            f'Артефакты: {len(artifacts)} · Логи: {len(logs)} · События: {len(events)}'
+            f'Артефакты: {len(artifacts)} · Логи: {len(logs)} · События: {len(events)}\n'
+            f'{case.current_stage or case.message}'
         )
+        if case.execution and case.status == 'running':
+            logical = case.execution.logical
+            known, settled = logical.get('known'), logical.get('settled', 0)
+            if known:
+                self.summary.setText(f'{self.summary.text()}\nОбработано команд: {settled} из {known} известных.')
+            for name, group in case.execution.coverage.items():
+                if isinstance(group, dict) and 'processed' in group:
+                    expected = group.get('expected')
+                    denominator = expected if expected is not None else 'состав уточняется'
+                    self.summary.setText(f'{self.summary.text()}\n{name}: {group["processed"]} / {denominator}')
         for step in case.steps:
             item = QListWidgetItem(f'{step.status.upper()} · {step.title}\n{step.message or step.log_path or ""}')
             item.setToolTip(step.log_path or step.message)
             self.steps.addItem(item)
         self.open_log_button.setEnabled(bool(logs))
         self.open_artifact_button.setEnabled(bool(artifacts))
+        self.cancel_button.setVisible(case.status == 'running' and case.execution is not None)
+        self.cancel_button.setEnabled(not (case.execution and case.execution.cancel_requested))
 
     def _open_first_log(self) -> None:
         if not self._case_id:
@@ -94,4 +115,9 @@ class CasePanel(QWidget):
             return
         artifacts = self._artifact_store.by_case(self._case_id)
         if artifacts:
-            self._platform.open_path(artifacts[0].path)
+            primary = next((item for item in artifacts if item.delivery and item.delivery.primary), artifacts[0])
+            self.artifact_open_requested.emit(primary.path)
+
+    def _request_cancel(self) -> None:
+        if self._case_id:
+            self.cancel_requested.emit(self._case_id)

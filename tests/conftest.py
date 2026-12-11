@@ -90,12 +90,12 @@ def build_activation_context_payload(tmp_path: Path | None = None) -> dict:
             {
                 'binding_id': 'stratbox-core-python',
                 'package_id': 'stratbox',
-                'package_version': '0.2.1',
+                'package_version': '0.36.0',
                 'binding_profile': 'runtime_binding_python_distribution',
                 'environment_id': 'world',
                 'relative_path': 'packages/stratbox/payload',
                 'payload_digest': 'a' * 64,
-                'specification': {},
+                'specification': {'extras': ['http', 'dataframe', 'excel']},
             },
             {
                 'binding_id': 'stratbox-windows-python',

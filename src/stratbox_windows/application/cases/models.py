@@ -5,8 +5,10 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import uuid4
 
+from stratbox_windows.application.execution.models import ExecutionView
+
 CaseStatus = Literal['prepared', 'queued', 'running', 'success', 'warning', 'failed', 'cancelled']
-StepStatus = Literal['pending', 'running', 'success', 'warning', 'failed', 'skipped']
+StepStatus = Literal['pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled']
 
 
 def _parse_datetime(value: object) -> datetime | None:
@@ -53,7 +55,7 @@ class ScenarioStepRun:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> 'ScenarioStepRun':
         status = str(data.get('status') or 'pending')
-        if status not in {'pending', 'running', 'success', 'warning', 'failed', 'skipped'}:
+        if status not in {'pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled'}:
             status = 'pending'
         outputs = data.get('outputs') if isinstance(data.get('outputs'), list) else []
         return cls(
@@ -86,6 +88,7 @@ class ScenarioRunCase:
     outputs: tuple[str, ...] = ()
     message: str = ''
     unread: bool = True
+    execution: ExecutionView | None = None
 
     @classmethod
     def create(
@@ -149,6 +152,7 @@ class ScenarioRunCase:
             'outputs': list(self.outputs),
             'message': self.message,
             'unread': self.unread,
+            'execution': self.execution.to_dict() if self.execution is not None else None,
         }
 
     @classmethod
@@ -159,6 +163,7 @@ class ScenarioRunCase:
         steps_raw = data.get('steps') if isinstance(data.get('steps'), list) else []
         outputs_raw = data.get('outputs') if isinstance(data.get('outputs'), list) else []
         params = data.get('params') if isinstance(data.get('params'), dict) else {}
+        execution = data.get('execution')
         return cls(
             case_id=str(data.get('case_id') or uuid4().hex),
             scenario_id=str(data.get('scenario_id') or ''),
@@ -175,4 +180,5 @@ class ScenarioRunCase:
             outputs=tuple(str(x) for x in outputs_raw),
             message=str(data.get('message') or ''),
             unread=bool(data.get('unread', True)),
+            execution=ExecutionView.from_dict(execution) if isinstance(execution, dict) else None,
         )

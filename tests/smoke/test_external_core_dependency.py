@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+
 def test_external_stratbox_dependency_is_importable() -> None:
-    import stratbox  # noqa: F401
+    from stratbox.sdk import LocalProfile, StrategyBox
+    from stratbox.sdk.analytical import AnalyticalWorkspace
+    from stratbox.sdk.analytical.machine import analytical_task_catalog
 
-    from stratbox.base.filestore import FileStore
-
-    assert FileStore is not None
+    assert LocalProfile and StrategyBox and AnalyticalWorkspace
+    assert {item["id"] for item in analytical_task_catalog()} >= {"escrow_history", "cbr_originals"}

@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+from stratbox_windows.application.execution.models import ArtifactRef
+
 ArtifactKind = Literal['file', 'folder', 'excel', 'zip', 'log', 'report', 'dataset', 'unknown']
 
 
@@ -33,6 +35,7 @@ class ArtifactRecord:
     case_id: str | None = None
     operation_id: str | None = None
     log_id: str | None = None
+    delivery: ArtifactRef | None = None
 
     @classmethod
     def from_path(
@@ -44,6 +47,7 @@ class ArtifactRecord:
         operation_id: str | None,
         author_id: str | None,
         author_label: str | None,
+        delivery: ArtifactRef | None = None,
     ) -> 'ArtifactRecord':
         p = Path(path)
         suffix = p.suffix.lower()
@@ -70,6 +74,7 @@ class ArtifactRecord:
             operation_id=operation_id,
             author_id=author_id,
             author_label=author_label,
+            delivery=delivery,
         )
 
     @property
@@ -89,6 +94,7 @@ class ArtifactRecord:
             'case_id': self.case_id,
             'operation_id': self.operation_id,
             'log_id': self.log_id,
+            'delivery': self.delivery.to_dict() if self.delivery else None,
         }
 
     @classmethod
@@ -108,4 +114,5 @@ class ArtifactRecord:
             case_id=str(data['case_id']) if data.get('case_id') else None,
             operation_id=str(data['operation_id']) if data.get('operation_id') else None,
             log_id=str(data['log_id']) if data.get('log_id') else None,
+            delivery=ArtifactRef.from_dict(data['delivery']) if isinstance(data.get('delivery'), dict) else None,
         )

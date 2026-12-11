@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout, QWidget
 
 from stratbox_windows.application.artifacts.store import ArtifactStore
@@ -8,6 +8,8 @@ from stratbox_windows.adapters.desktop_host.services import PlatformServices
 
 
 class ArtifactsPanel(QWidget):
+    artifact_open_requested = Signal(str)
+
     def __init__(self, store: ArtifactStore, platform: PlatformServices, parent=None) -> None:
         super().__init__(parent)
         self._store = store
@@ -59,7 +61,7 @@ class ArtifactsPanel(QWidget):
     def _open_current(self) -> None:
         path = self._current_path()
         if path:
-            self._platform.open_path(path)
+            self.artifact_open_requested.emit(path)
 
     def _copy_current(self) -> None:
         path = self._current_path()

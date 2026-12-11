@@ -4,7 +4,7 @@
 
 `stratbox-windows` подключается к AppDock через единственный repo-local connector:
 
-- `appdock/manifest.json` — Connector Manifest contract `3.0`.
+- `appdock/manifest.json` — Connector Manifest contract `4.0`.
 
 Отдельный `appdock/preset.json` не используется. Connector фиксирует собственную идентичность, состав source/package/runtime graph и desktop surface. Параметры конкретного выпуска, установки, Data binding, обновления, оформления и Shell выбираются в Studio и входят в итоговый `WorldDefinition`.
 
@@ -25,7 +25,7 @@ Manifest-bearing primary source:
 
 - содержит предметное и инфраструктурное ядро;
 - объявляется через `source_requirements.stratbox_core_source`;
-- материализуется как отдельный Python project package `stratbox@0.2.1`;
+- материализуется как отдельный Python project package `stratbox@0.36.0`;
 - не содержит второго AppDock manifest и не конкурирует за роль authority.
 
 ## 3. Package и runtime binding graph
@@ -35,7 +35,7 @@ Connector объявляет два package:
 ```text
 stratbox_core_package
   source: stratbox_core_source
-  identity: stratbox@0.2.1
+  identity: stratbox@0.36.0
 
 stratbox_windows_package
   source: manifest_source

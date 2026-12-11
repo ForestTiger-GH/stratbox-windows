@@ -1,0 +1,1 @@
+"""Local forecast application actions."""

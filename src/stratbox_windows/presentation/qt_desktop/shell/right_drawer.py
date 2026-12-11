@@ -15,6 +15,8 @@ class RightInspectorDrawer(QFrame):
     tab_changed = Signal(str)
     params_changed = Signal(dict)
     submitted = Signal()
+    artifact_open_requested = Signal(str)
+    cancel_requested = Signal(str)
 
     def __init__(self, runtime: AppRuntime, parent=None) -> None:
         super().__init__(parent)
@@ -64,6 +66,9 @@ class RightInspectorDrawer(QFrame):
         )
         self.logs_panel = LogsPanel(runtime.log_store, runtime.platform)
         self.artifacts_panel = ArtifactsPanel(runtime.artifact_store, runtime.platform)
+        self.artifacts_panel.artifact_open_requested.connect(self.artifact_open_requested.emit)
+        self.case_panel.artifact_open_requested.connect(self.artifact_open_requested.emit)
+        self.case_panel.cancel_requested.connect(self.cancel_requested.emit)
         self.parameters_panel = ScenarioParametersPanel(preferences=runtime.preferences)
         self.parameters_panel.params_changed.connect(self.params_changed.emit)
         self.parameters_panel.submitted.connect(self.submitted.emit)

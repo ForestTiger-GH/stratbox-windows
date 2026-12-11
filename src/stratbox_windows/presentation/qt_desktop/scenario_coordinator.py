@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, QThread, Signal, Slot
 
 from stratbox_windows.application.artifacts.models import ArtifactRecord
 from stratbox_windows.application.artifacts.store import ArtifactStore
@@ -10,6 +10,7 @@ from stratbox_windows.application.cases.models import ScenarioRunCase
 from stratbox_windows.application.cases.store import ScenarioCaseStore
 from stratbox_windows.application.events.models import OperationalEvent
 from stratbox_windows.application.events.store import OperationalEventStore
+from stratbox_windows.application.execution.port import ExecutionClient
 from stratbox_windows.application.logs.models import LogRecord
 from stratbox_windows.application.logs.store import LogStore
 from stratbox_windows.application.operations.catalog.models import OperationRegistry
@@ -26,6 +27,7 @@ class ScenarioCoordinator(QObject):
     artifacts_created = Signal(object)
     log_created = Signal(object)
     run_finished = Signal(object)
+    idle = Signal()
 
     def __init__(
         self,
@@ -36,6 +38,7 @@ class ScenarioCoordinator(QObject):
         event_store: OperationalEventStore,
         artifact_store: ArtifactStore,
         log_store: LogStore,
+        execution_client: ExecutionClient | None,
     ) -> None:
         super().__init__()
         self._context = context
@@ -44,9 +47,11 @@ class ScenarioCoordinator(QObject):
         self._event_store = event_store
         self._artifact_store = artifact_store
         self._log_store = log_store
+        self._execution_client = execution_client
         self._thread: QThread | None = None
         self._worker: ScenarioWorker | None = None
         self._active_case: ScenarioRunCase | None = None
+        self._accepting = True
 
     @property
     def is_busy(self) -> bool:
@@ -57,14 +62,33 @@ class ScenarioCoordinator(QObject):
         return self._active_case.case_id if self._active_case is not None else None
 
     def submit(self, scenario: ScenarioSpec, params: dict[str, Any]) -> ScenarioRunCase:
+        if not self._accepting:
+            raise RuntimeError('Execution coordinator is closing')
         if self.is_busy:
             raise RuntimeError('A scenario is already running')
         case = build_case_for_scenario(scenario=scenario, context=self._context, params=dict(params))
+        case.status = 'queued'
         self._active_case = case
         self._case_store.upsert(case)
         self.case_created.emit(case)
         self._start_worker(scenario, dict(params), case)
         return case
+
+    def cancel(self, case_id: str | None = None) -> None:
+        if self._worker is not None and (case_id is None or case_id == self.active_case_id):
+            self._worker.request_cancel()
+
+    def stop_accepting(self) -> None:
+        self._accepting = False
+        self.cancel()
+
+    def wait_for_shutdown(self) -> None:
+        """Drain the worker if the Qt event loop is stopping outside a window close."""
+        self.stop_accepting()
+        thread = self._thread
+        if thread is not None:
+            thread.quit()
+            thread.wait()
 
     def _start_worker(self, scenario: ScenarioSpec, params: dict[str, Any], case: ScenarioRunCase) -> None:
         thread = QThread()
@@ -74,6 +98,7 @@ class ScenarioCoordinator(QObject):
             context=self._context,
             params=params,
             case=case,
+            execution_client=self._execution_client,
         )
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
@@ -85,7 +110,7 @@ class ScenarioCoordinator(QObject):
         worker.finished.connect(thread.quit)
         worker.finished.connect(worker.deleteLater)
         thread.finished.connect(thread.deleteLater)
-        thread.finished.connect(lambda *, _thread=thread, _worker=worker: self._handle_thread_finished(_thread, _worker))
+        thread.finished.connect(self._handle_thread_finished)
         self._thread = thread
         self._worker = worker
         thread.start()
@@ -112,8 +137,8 @@ class ScenarioCoordinator(QObject):
         self._active_case = None
         self.run_finished.emit(case)
 
-    def _handle_thread_finished(self, thread: QThread, worker: ScenarioWorker) -> None:
-        if self._worker is worker:
-            self._worker = None
-        if self._thread is thread:
-            self._thread = None
+    @Slot()
+    def _handle_thread_finished(self) -> None:
+        self._worker = None
+        self._thread = None
+        self.idle.emit()

@@ -40,6 +40,7 @@ def run(*, context: OperationContext, params: dict[str, Any], spec: OperationSpe
         'stratbox': _package_available('stratbox'),
         'pandas': _package_available('pandas'),
         'openpyxl': _package_available('openpyxl'),
+        'xlsxwriter': _package_available('xlsxwriter'),
         'requests': _package_available('requests'),
         'PySide6': _package_available('PySide6'),
     }
@@ -52,6 +53,9 @@ def run(*, context: OperationContext, params: dict[str, Any], spec: OperationSpe
         'stratbox_windows.application.assignments': _module_import_status('stratbox_windows.application.assignments'),
         'stratbox_windows.application.background': _module_import_status('stratbox_windows.application.background'),
     }
+    if package_checks['stratbox']:
+        internal_import_checks['stratbox_windows.adapters.stratbox.execution'] = _module_import_status(
+            'stratbox_windows.adapters.stratbox.execution')
     if package_checks['PySide6']:
         internal_import_checks['stratbox_windows.presentation.qt_desktop.shell.main_window'] = _module_import_status('stratbox_windows.presentation.qt_desktop.shell.main_window')
         internal_import_checks['stratbox_windows.presentation.qt_desktop.panels.case_panel'] = _module_import_status('stratbox_windows.presentation.qt_desktop.panels.case_panel')
@@ -113,15 +117,16 @@ def run(*, context: OperationContext, params: dict[str, Any], spec: OperationSpe
 
     if mode == 'appdock_preflight':
         workspace_available = workspace_resolution.workspace_status.available
-        required_packages_ok = package_checks['stratbox'] and package_checks['PySide6']
+        missing_packages = tuple(name for name, available in package_checks.items() if not available)
+        required_packages_ok = not missing_packages
         internal_imports_ok = all(bool(item['ok']) for item in internal_import_checks.values())
         ok = required_packages_ok and internal_imports_ok and (workspace_available or degraded_preflight_allowed)
         if ok and degraded_preflight_allowed and not workspace_available:
             message = 'AppDock preflight finished in degraded mode'
         elif ok:
             message = 'AppDock preflight finished'
-        elif not package_checks['PySide6']:
-            message = 'AppDock preflight failed: PySide6 is required for the desktop surface'
+        elif missing_packages:
+            message = f'AppDock preflight failed: missing dependencies {", ".join(missing_packages)}'
         elif not internal_imports_ok:
             broken = ', '.join(name for name, item in internal_import_checks.items() if not item['ok'])
             message = f'AppDock preflight failed: internal imports are broken: {broken}'

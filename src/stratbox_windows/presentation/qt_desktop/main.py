@@ -16,10 +16,9 @@ def run_gui(context: AppContext) -> int:
 
     from stratbox_windows.presentation.qt_desktop.shell.main_window import MainWindow
 
-    runtime = build_runtime(context)
-
     app = QApplication([])
     app.setApplicationName('Strategy Box')
+    runtime = build_runtime(context)
     try:
         stylesheet = files('stratbox_windows').joinpath('resources', 'styles', 'app.qss').read_text(encoding='utf-8')
         app.setStyleSheet(stylesheet)
@@ -30,11 +29,19 @@ def run_gui(context: AppContext) -> int:
         window = MainWindow(runtime)
         prefs = runtime.preferences.current()
         window.resize(prefs.width, prefs.height)
-        app.aboutToQuit.connect(lambda: runtime.surface_state.mark_closed(clean_shutdown=True))
         window.show()
         runtime.surface_state.mark_running()
     except Exception:
         context.logger.exception('Strategy Box GUI startup failed')
         runtime.surface_state.mark_closed(clean_shutdown=False)
         raise
-    return int(app.exec())
+    try:
+        status = int(app.exec())
+        runtime.scenario_coordinator.wait_for_shutdown()
+        if runtime.execution_client is not None:
+            runtime.execution_client.close()
+    except Exception:
+        runtime.surface_state.mark_closed(clean_shutdown=False)
+        raise
+    runtime.surface_state.mark_closed(clean_shutdown=True)
+    return status

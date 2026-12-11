@@ -8,7 +8,7 @@ remain atomic internal steps, while ScenarioRunCase is the user-visible working 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from stratbox_windows.application.artifacts.store import ArtifactStore
 from stratbox_windows.application.assignments.store import AssignmentStore
@@ -16,6 +16,7 @@ from stratbox_windows.application.background.registry import build_background_re
 from stratbox_windows.application.background.store import BackgroundProcessStore
 from stratbox_windows.application.cases.store import ScenarioCaseStore
 from stratbox_windows.application.events.store import OperationalEventStore
+from stratbox_windows.application.forecasting.workspace import ForecastApplication
 from stratbox_windows.application.logs.store import LogStore
 from stratbox_windows.application.history.persistence import HistoryPersistenceService
 from stratbox_windows.application.operations.catalog.models import OperationRegistry
@@ -28,6 +29,9 @@ from stratbox_windows.adapters.appdock.surface_state import AppSurfaceStateServi
 from stratbox_windows.adapters.desktop_host.services import PlatformServices
 from stratbox_windows.runtime.context import AppContext
 from stratbox_windows.runtime.user_preferences import PreferencesService
+
+if TYPE_CHECKING:
+    from stratbox_windows.adapters.stratbox.execution import LocalExecutionClient
 
 
 @dataclass(slots=True)
@@ -48,6 +52,8 @@ class AppRuntime:
     platform: PlatformServices
     appdock_bridge: AppDockBridge
     scenario_coordinator: Any
+    execution_client: LocalExecutionClient | None
+    forecasting: ForecastApplication | None = None
 
 
 def _build_application_services(context: AppContext) -> tuple[
@@ -106,6 +112,11 @@ def build_runtime(context: AppContext) -> AppRuntime:
         presence_service,
         preferences,
     ) = _build_application_services(context)
+    execution_client = None
+    if context.workspace_status.available and context.workspace_root_path is not None:
+        from stratbox_windows.adapters.stratbox.execution import LocalExecutionClient
+
+        execution_client = LocalExecutionClient(context.workspace_root_path)
     history_persistence = HistoryPersistenceService(context.paths.runtime_dir)
     history_persistence.load_into(
         case_store=case_store,
@@ -114,11 +125,14 @@ def build_runtime(context: AppContext) -> AppRuntime:
         log_store=log_store,
         assignment_store=assignment_store,
     )
+    history_persistence.reconcile_executions(case_store=case_store, artifact_store=artifact_store,
+                                             client=execution_client, workspace=context.workspace_root_path)
     surface_state, platform, bridge = _build_platform_services(context)
     from stratbox_windows.presentation.qt_desktop.scenario_coordinator import ScenarioCoordinator
 
     scenario_coordinator = ScenarioCoordinator(
         context=context,
+        execution_client=execution_client,
         operation_registry=operation_registry,
         case_store=case_store,
         event_store=event_store,
@@ -142,4 +156,7 @@ def build_runtime(context: AppContext) -> AppRuntime:
         platform=platform,
         appdock_bridge=bridge,
         scenario_coordinator=scenario_coordinator,
+        execution_client=execution_client,
+        forecasting=ForecastApplication(context.workspace_root_path)
+        if context.workspace_status.available and context.workspace_root_path is not None else None,
     )

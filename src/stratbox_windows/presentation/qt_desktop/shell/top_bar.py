@@ -12,6 +12,7 @@ class TopBar(QWidget):
     refresh_requested = Signal()
     exit_requested = Signal()
     node_requested = Signal()
+    forecast_requested = Signal()
     filter_changed = Signal(str)
 
     _FILTERS = (
@@ -84,6 +85,8 @@ class TopBar(QWidget):
     def _show_menu(self) -> None:
         menu = QMenu(self)
         node = menu.addAction('Узел')
+        forecast = menu.addAction('Прогнозы')
+        forecast.setEnabled(getattr(self._runtime, 'forecasting', None) is not None)
         settings = menu.addAction('Настройки')
         refresh = menu.addAction('Обновить состояние')
         diagnostics = menu.addAction('Диагностика')
@@ -92,6 +95,8 @@ class TopBar(QWidget):
         selected = menu.exec(self.user_button.mapToGlobal(self.user_button.rect().bottomRight()))
         if selected == node:
             self.node_requested.emit()
+        elif selected == forecast:
+            self.forecast_requested.emit()
         elif selected == settings:
             self.settings_requested.emit()
         elif selected == refresh:

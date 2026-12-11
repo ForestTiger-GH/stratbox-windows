@@ -130,4 +130,4 @@ class BottomScenarioComposer(QFrame):
     def _apply_enabled_state(self) -> None:
         enabled = self._scenario_available and not self._busy
         self.run_button.setEnabled(enabled)
-        self.details_button.setEnabled(enabled)
+        self.details_button.setEnabled(self._scenario_available)

@@ -6,7 +6,6 @@
 Alta Veritas/
   stratbox/
   stratbox-windows/
-  stratbox-plugin/
 ```
 
 `stratbox-windows` живёт в связке с внешним `stratbox`. Для локальной разработки удобнее всего ставить оба репозитория в одно виртуальное окружение.
@@ -24,7 +23,6 @@ py -m venv .venv
 python -m pip install --upgrade pip setuptools wheel
 python -m pip install -e "..\stratbox"
 python -m pip install -e .
-python -m pip install -e "..\stratbox-plugin"
 python -m pip install -e ".[test]"
 ```
 

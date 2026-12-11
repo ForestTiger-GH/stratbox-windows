@@ -53,7 +53,7 @@ def build_widget_for_param(parent: QWidget, spec: OperationParamSpec) -> QWidget
             if spec.type == 'path_dir':
                 value = QFileDialog.getExistingDirectory(host, spec.title, edit.text() or '')
             else:
-                value, _ = QFileDialog.getSaveFileName(host, spec.title, edit.text() or '')
+                value, _ = QFileDialog.getOpenFileName(host, spec.title, edit.text() or '')
             if value:
                 edit.setText(value)
 

@@ -12,12 +12,14 @@ if str(SRC) not in sys.path:
 
 CORE_MODULES = [
     'stratbox',
-    'stratbox.base.filestore',
+    'stratbox.sdk.analytical',
+    'stratbox_windows.adapters.stratbox.execution',
     'stratbox_windows.adapters.appdock.entry',
     'stratbox_windows.adapters.appdock.runtime_contracts',
     'stratbox_windows.runtime.bootstrap',
     'stratbox_windows.runtime.context',
     'stratbox_windows.application.scenarios.runner',
+    'stratbox_windows.application.forecasting.workspace',
     'stratbox_windows.application.logs',
     'stratbox_windows.application.artifacts',
     'stratbox_windows.application.cases',
@@ -33,6 +35,7 @@ GUI_MODULES = [
     'stratbox_windows.presentation.qt_desktop.main',
     'stratbox_windows.presentation.qt_desktop.shell.main_window',
     'stratbox_windows.presentation.qt_desktop.scenario_coordinator',
+    'stratbox_windows.presentation.qt_desktop.forecasting.panel',
 ]
 
 

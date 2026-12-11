@@ -8,7 +8,8 @@ class OperationSpec:
     id: str
     title: str
     description: str
-    handler: str
+    handler: str | None = None
+    analytical_task_id: str | None = None
     group: str = 'General'
     kind: str = 'business'
     tags: tuple[str, ...] = ()

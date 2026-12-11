@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 from stratbox_windows.application.artifacts.models import ArtifactRecord
@@ -12,6 +14,7 @@ from stratbox_windows.application.cases.models import ScenarioRunCase
 from stratbox_windows.application.cases.store import ScenarioCaseStore
 from stratbox_windows.application.events.models import OperationalEvent
 from stratbox_windows.application.events.store import OperationalEventStore
+from stratbox_windows.application.execution.port import ExecutionClient
 from stratbox_windows.application.logs.models import LogRecord
 from stratbox_windows.application.logs.store import LogStore
 
@@ -64,6 +67,43 @@ class HistoryPersistenceService:
         self._save_list(self._logs_path, [item.to_dict() for item in log_store.all()])
         self._save_list(self._assignments_path, [item.to_dict() for item in assignment_store.all()])
 
+    @staticmethod
+    def reconcile_executions(*, case_store: ScenarioCaseStore, artifact_store: ArtifactStore,
+                             client: ExecutionClient | None, workspace: Path | None) -> None:
+        from stratbox_windows.application.scenarios.runner import (
+            analytical_artifacts, execution_case_status, execution_message,
+        )
+
+        for case in case_store.all():
+            if case.status not in {'queued', 'running'}:
+                continue
+            case.finished_at = datetime.now()
+            case.current_stage = ''
+            recovered = None
+            if case.execution and client and workspace is not None:
+                try:
+                    recovered = client.result(case.execution.execution)
+                except (OSError, ValueError, RuntimeError):
+                    pass
+            if recovered is None:
+                case.status = 'warning'
+                case.message = 'Наблюдение прервано. Подтверждённый итог недоступен.'
+                for step in case.steps:
+                    if step.status == 'running':
+                        step.status, step.message, step.finished_at = 'warning', case.message, case.finished_at
+                continue
+            case.execution = recovered
+            case.status = execution_case_status(recovered)
+            case.message = execution_message(recovered)
+            artifacts = analytical_artifacts(case, workspace, recovered)
+            existing = {item.delivery for item in artifact_store.by_case(case.case_id)}
+            artifact_store.extend([item for item in artifacts if item.delivery not in existing])
+            case.outputs = tuple(item.path for item in artifacts)
+            for step in case.steps:
+                if step.status == 'running':
+                    step.status, step.message, step.finished_at = case.status, case.message, case.finished_at
+                    step.outputs = case.outputs
+
     def _load_list(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():
             return []
@@ -77,10 +117,15 @@ class HistoryPersistenceService:
 
     def _save_list(self, path: Path, payload: list[dict[str, Any]]) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2),
-            encoding='utf-8',
-        )
+        temporary = None
+        try:
+            with NamedTemporaryFile('w', encoding='utf-8', dir=path.parent, delete=False) as stream:
+                temporary = Path(stream.name)
+                json.dump(payload, stream, ensure_ascii=False, indent=2)
+            temporary.replace(path)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
     @staticmethod
     def _decode_cases(items: list[dict[str, Any]]) -> list[ScenarioRunCase]:

@@ -16,10 +16,10 @@ def test_repository_uses_single_connector_manifest() -> None:
     assert not (ROOT / 'appdock' / 'preset.json').exists()
 
 
-def test_manifest_declares_connector_3_strategy_box_world() -> None:
+def test_manifest_declares_connector_4_strategy_box_world() -> None:
     manifest = _manifest()
 
-    assert manifest['contract_version'] == '3.0'
+    assert manifest['contract_version'] == '4.0'
     assert manifest['identity']['world_id'] == 'stratbox'
     assert manifest['identity']['world_name'] == 'Strategy Box'
     assert manifest['identity']['world_version'] == '0.1.0'
@@ -63,14 +63,14 @@ def test_manifest_declares_exact_python_projects_and_binding_graph() -> None:
     bindings = {item['binding_id']: item for item in manifest['runtime_bindings']}
 
     assert packages['stratbox_windows_package']['source_id'] == 'manifest_source'
-    assert packages['stratbox_windows_package']['package_identity'] == {
+    assert packages['stratbox_windows_package']['package_requirement'] == {
         'package_id': 'stratbox-windows',
         'package_version': '0.1.0',
     }
     assert packages['stratbox_core_package']['source_id'] == 'stratbox_core_source'
-    assert packages['stratbox_core_package']['package_identity'] == {
+    assert packages['stratbox_core_package']['package_requirement'] == {
         'package_id': 'stratbox',
-        'package_version': '0.2.1',
+        'package_version': '0.36.0',
     }
     assert bindings['stratbox-core-python']['binding_profile'] == 'runtime_binding_python_distribution'
     assert bindings['stratbox-windows-python']['binding_profile'] == 'runtime_binding_python_distribution'
@@ -120,7 +120,10 @@ def test_manifest_versions_match_python_project_metadata() -> None:
 
     assert pyproject['project']['version'] == manifest['identity']['world_version']
     assert pyproject['project']['version'] == (
-        packages['stratbox_windows_package']['package_identity']['package_version']
+        packages['stratbox_windows_package']['package_requirement']['package_version']
     )
-    assert 'stratbox==0.2.1' in pyproject['project']['dependencies']
-    assert packages['stratbox_core_package']['package_identity']['package_version'] == '0.2.1'
+    core = packages['stratbox_core_package']['package_requirement']
+    spec = next(row['specification'] for row in manifest['runtime_bindings']
+                if row['binding_id'] == 'stratbox-core-python')
+    extras = ','.join(spec['extras'])
+    assert f"{core['package_id']}[{extras}]=={core['package_version']}" in pyproject['project']['dependencies']

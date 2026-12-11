@@ -4,7 +4,7 @@ Strategy Box Windows — основной Windows desktop surface для зап�
 
 Репозиторий содержит:
 - конечный desktop surface продукта;
-- AppDock Connector Manifest `3.0`;
+- AppDock Connector Manifest `4.0`;
 - строгий адаптер Activation Context `3.0`;
 - runtime/application/presentation слои Windows-приложения.
 
@@ -42,7 +42,7 @@ python -m stratbox_windows --standalone-dev-root ./.tmp/dev-workspace --diagnose
 
 ## AppDock product mode
 
-`appdock/manifest.json` является единственной repo-local декларацией Strategy Box. Connector `3.0` фиксирует:
+`appdock/manifest.json` является единственной repo-local декларацией Strategy Box. Connector `4.0` фиксирует:
 
 - `world_id = stratbox` и имя мира `Strategy Box`;
 - desktop surface `desktop`;
@@ -62,7 +62,7 @@ AppDock materialize-ит оба source package, создаёт managed Python en
 
 - `docs/architecture.md` — архитектурная карта репозитория и границы слоёв.
 - `docs/development.md` — локальная разработка, установка зависимостей и проверка запуска.
-- `docs/appdock-integration.md` — Connector `3.0`, package graph и Activation Context `3.0`.
+- `docs/appdock-integration.md` — Connector `4.0`, package graph и Activation Context `3.0`.
 
 ## Минимальные проверки
 

@@ -58,7 +58,6 @@ def _build_operation_context(context: AppContext, *, logger: logging.Logger, ope
         data_root_status=context.data_root_status,
         workspace_root_path=context.workspace_root_path,
         workspace_status=context.workspace_status,
-        filestore=context.filestore,
         paths=context.paths,
         version=context.version,
         logger=logger,
@@ -88,7 +87,7 @@ def run_operation(spec: OperationSpec, *, context: AppContext, params: dict[str,
     operation_logger.info('Operation started: %s', spec.id)
     context.logger.info('Operation started: %s', spec.id)
 
-    if spec.requires_workspace and (context.workspace_root_path is None or context.filestore is None or not context.workspace_status.available):
+    if spec.requires_workspace and (context.workspace_root_path is None or not context.workspace_status.available):
         message = 'Операция требует доступный workspace root.'
         operation_logger.error(message)
         return OperationResult(
@@ -103,6 +102,8 @@ def run_operation(spec: OperationSpec, *, context: AppContext, params: dict[str,
         )
 
     try:
+        if spec.handler is None:
+            raise ValueError('Analytical operations must be submitted through ExecutionClient.')
         handler = _load_handler(spec.handler)
         result = handler(context=operation_context, params=operation_params, spec=spec)
         from stratbox_windows.application.operations.execution.result_mapper import finalize_operation_result

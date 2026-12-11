@@ -20,6 +20,8 @@ class MainWindow(QMainWindow):
         self.runtime = runtime
         self.context = runtime.context
         self._selected_scenario_id: str | None = runtime.context.user_config.last_scenario_id
+        self._closing = False
+        self._last_run_id: str | None = None
         self._build_ui()
         self._connect_runtime()
         self._seed_initial_state()
@@ -40,6 +42,7 @@ class MainWindow(QMainWindow):
         self.body.top_bar.filter_changed.connect(self.body.center_panel.set_filter_mode)
         self.body.top_bar.diagnostics_requested.connect(self._show_diagnostics)
         self.body.top_bar.settings_requested.connect(self._show_settings)
+        self.body.top_bar.forecast_requested.connect(self._show_forecast)
         self.body.top_bar.refresh_requested.connect(self._refresh_context_views)
         self.body.top_bar.node_requested.connect(self._show_node_dialog)
         self.body.top_bar.exit_requested.connect(self.close)
@@ -53,16 +56,19 @@ class MainWindow(QMainWindow):
         self.body.left_panel.assignment_case_selected.connect(self._select_case)
         self.body.center_panel.run_requested.connect(self._run_selected_scenario)
         self.body.center_panel.details_requested.connect(self.body.toggle_right_drawer)
-        self.body.center_panel.artifact_open_requested.connect(self.runtime.platform.open_path)
+        self.body.center_panel.artifact_open_requested.connect(self._open_artifact)
         self.body.center_panel.case_selected.connect(self._select_case)
         self.body.center_panel.background_process_selected.connect(self._show_background_process)
         self.body.right_drawer.params_changed.connect(self._on_params_changed)
+        self.body.right_drawer.artifact_open_requested.connect(self._open_artifact)
+        self.body.right_drawer.cancel_requested.connect(self.runtime.scenario_coordinator.cancel)
         self.runtime.scenario_coordinator.case_created.connect(self._on_case_created)
-        self.runtime.scenario_coordinator.case_updated.connect(lambda *_: self._refresh_context_views())
+        self.runtime.scenario_coordinator.case_updated.connect(self._on_case_updated)
         self.runtime.scenario_coordinator.event_appended.connect(lambda *_: self._persist_and_refresh())
         self.runtime.scenario_coordinator.artifacts_created.connect(lambda *_: self._persist_and_refresh())
         self.runtime.scenario_coordinator.log_created.connect(lambda *_: self._persist_and_refresh())
         self.runtime.scenario_coordinator.run_finished.connect(self._on_case_finished)
+        self.runtime.scenario_coordinator.idle.connect(self._on_coordinator_idle)
 
     def _seed_initial_state(self) -> None:
         runtime_state = self.context.session_snapshot.runtime_state if self.context.session_snapshot else None
@@ -158,7 +164,7 @@ class MainWindow(QMainWindow):
 
     def _run_selected_scenario(self) -> None:
         scenario = self._selected_scenario()
-        if scenario is None:
+        if scenario is None or self._closing:
             return
         if self.runtime.scenario_coordinator.is_busy:
             QMessageBox.information(self, 'Strategy Box', 'Сначала дождитесь завершения текущего сценария.')
@@ -202,6 +208,34 @@ class MainWindow(QMainWindow):
                 case_id=case.case_id,
             ))
         self._persist_and_refresh()
+
+    def _on_case_updated(self, case) -> None:
+        if case.execution and case.execution.execution.run_id != self._last_run_id:
+            self._last_run_id = case.execution.execution.run_id
+            self._persist_and_refresh()
+        else:
+            self.body.right_drawer.case_panel.refresh()
+            self.body.center_panel.refresh()
+
+    def _open_artifact(self, path: str) -> None:
+        artifact = self.runtime.artifact_store.by_path(path)
+        try:
+            if artifact is None:
+                raise FileNotFoundError('Запись о файле недоступна.')
+            if artifact.kind == 'log' and artifact.delivery is None:
+                from pathlib import Path
+
+                log = Path(artifact.path).resolve(strict=True)
+                if not log.is_relative_to(self.context.paths.operation_logs_dir.resolve()):
+                    raise ValueError('Журнал недоступен в текущей рабочей области.')
+                self.runtime.platform.open_path(str(log))
+                return
+            if artifact.delivery is None or self.runtime.execution_client is None:
+                raise FileNotFoundError('Подтверждённая доставка недоступна.')
+            verified = self.runtime.execution_client.artifact_path(artifact.delivery)
+            self.runtime.platform.open_path(str(verified))
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, 'Strategy Box', str(error))
 
     def _on_case_finished(self, case) -> None:
         self.runtime.presence_service.register_case(case)
@@ -279,6 +313,13 @@ class MainWindow(QMainWindow):
     def _show_diagnostics(self) -> None:
         DiagnosticsDialog(build_diagnostics_text(self.context), self).exec()
 
+    def _show_forecast(self) -> None:
+        forecasting = self.runtime.forecasting
+        if forecasting is not None:
+            from stratbox_windows.presentation.qt_desktop.forecasting.panel import ForecastPanel
+
+            ForecastPanel(forecasting, self).exec()
+
     def _show_settings(self) -> None:
         SettingsDialog(self.runtime, self).exec()
         self._refresh_context_views()
@@ -286,7 +327,18 @@ class MainWindow(QMainWindow):
     def _show_node_dialog(self) -> None:
         NodeDialog(self.runtime, self).exec()
 
+    def _on_coordinator_idle(self) -> None:
+        if self._closing:
+            self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._closing = True
+        self.runtime.scenario_coordinator.stop_accepting()
+        if self.runtime.scenario_coordinator.is_busy:
+            event.ignore()
+            return
+        if self.runtime.execution_client is not None:
+            self.runtime.execution_client.close()
         self.runtime.preferences.save(width=self.width(), height=self.height())
         self.runtime.history_persistence.save_from(
             case_store=self.runtime.case_store,
