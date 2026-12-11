@@ -8,7 +8,7 @@ from uuid import uuid4
 from stratbox_windows.application.execution.models import ExecutionView
 
 CaseStatus = Literal['prepared', 'queued', 'running', 'success', 'warning', 'failed', 'cancelled']
-StepStatus = Literal['pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled']
+StepStatus = Literal['pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled', 'interrupted']
 
 
 def _parse_datetime(value: object) -> datetime | None:
@@ -55,7 +55,7 @@ class ScenarioStepRun:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> 'ScenarioStepRun':
         status = str(data.get('status') or 'pending')
-        if status not in {'pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled'}:
+        if status not in {'pending', 'running', 'success', 'warning', 'failed', 'skipped', 'cancelled', 'interrupted'}:
             status = 'pending'
         outputs = data.get('outputs') if isinstance(data.get('outputs'), list) else []
         return cls(

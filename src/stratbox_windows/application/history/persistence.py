@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -75,34 +76,48 @@ class HistoryPersistenceService:
         )
 
         for case in case_store.all():
-            if case.status not in {'queued', 'running'}:
+            interrupted = case.execution is not None and case.execution.phase == 'interrupted'
+            if case.status not in {'queued', 'running'} and not interrupted:
                 continue
-            case.finished_at = datetime.now()
+            case.finished_at = case.finished_at or datetime.now()
             case.current_stage = ''
             recovered = None
             if case.execution and client and workspace is not None:
                 try:
-                    recovered = client.result(case.execution.execution)
+                    candidate = client.result(case.execution.execution)
+                    if candidate and candidate.phase == 'finished' and candidate.execution == case.execution.execution:
+                        recovered = candidate
                 except (OSError, ValueError, RuntimeError):
                     pass
             if recovered is None:
                 case.status = 'warning'
                 case.message = 'Наблюдение прервано. Подтверждённый итог недоступен.'
+                if case.execution and case.execution.phase != 'finished':
+                    case.execution = replace(
+                        case.execution, phase='interrupted',
+                        timing={key: value for key, value in case.execution.timing.items() if key != 'estimate'},
+                        activity=None,
+                    )
                 for step in case.steps:
                     if step.status == 'running':
-                        step.status, step.message, step.finished_at = 'warning', case.message, case.finished_at
+                        step.status, step.message, step.finished_at = 'interrupted', case.message, case.finished_at
                 continue
             case.execution = recovered
-            case.status = execution_case_status(recovered)
+            step_status = execution_case_status(recovered)
+            case.status = step_status
             case.message = execution_message(recovered)
             artifacts = analytical_artifacts(case, workspace, recovered)
             existing = {item.delivery for item in artifact_store.by_case(case.case_id)}
             artifact_store.extend([item for item in artifacts if item.delivery not in existing])
-            case.outputs = tuple(item.path for item in artifacts)
+            recovered_outputs = tuple(item.path for item in artifacts)
+            case.outputs = tuple(dict.fromkeys((*case.outputs, *recovered_outputs)))
             for step in case.steps:
-                if step.status == 'running':
-                    step.status, step.message, step.finished_at = case.status, case.message, case.finished_at
-                    step.outputs = case.outputs
+                if step.status in {'running', 'interrupted'}:
+                    step.status, step.message, step.finished_at = step_status, case.message, case.finished_at
+                    step.outputs = recovered_outputs
+            if case.status == 'success' and any(step.status in {'pending', 'failed', 'warning'} for step in case.steps):
+                case.status = 'warning'
+                case.message = 'Сценарий восстановлен с замечаниями. Проверьте итоги шагов.'
 
     def _load_list(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():

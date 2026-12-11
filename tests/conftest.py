@@ -90,7 +90,7 @@ def build_activation_context_payload(tmp_path: Path | None = None) -> dict:
             {
                 'binding_id': 'stratbox-core-python',
                 'package_id': 'stratbox',
-                'package_version': '0.36.0',
+                'package_version': '0.37.0',
                 'binding_profile': 'runtime_binding_python_distribution',
                 'environment_id': 'world',
                 'relative_path': 'packages/stratbox/payload',
@@ -100,7 +100,7 @@ def build_activation_context_payload(tmp_path: Path | None = None) -> dict:
             {
                 'binding_id': 'stratbox-windows-python',
                 'package_id': 'stratbox-windows',
-                'package_version': '0.1.0',
+                'package_version': '0.2.0',
                 'binding_profile': 'runtime_binding_python_distribution',
                 'environment_id': 'world',
                 'relative_path': 'packages/stratbox-windows/payload',

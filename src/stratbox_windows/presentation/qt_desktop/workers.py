@@ -16,6 +16,7 @@ from stratbox_windows.runtime.context import AppContext
 
 class ScenarioWorker(QObject):
     case_updated = Signal(object)
+    case_progress = Signal(object)
     event_appended = Signal(object)
     artifacts_created = Signal(object)
     log_created = Signal(object)
@@ -53,6 +54,7 @@ class ScenarioWorker(QObject):
                 params=self._params,
                 case=self._case,
                 on_case_updated=lambda case: self.case_updated.emit(deepcopy(case)),
+                on_case_progress=lambda case: self.case_progress.emit(deepcopy(case)),
                 on_event=self.event_appended.emit,
                 on_artifacts=self.artifacts_created.emit,
                 on_log=self.log_created.emit,

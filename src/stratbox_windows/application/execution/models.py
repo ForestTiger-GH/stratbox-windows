@@ -2,10 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 RunKind = Literal['action', 'analytical_task']
+_NANOSECONDS_PER_SECOND = 1_000_000_000
+
+
+def _polling_times(data: dict, *clock_fields: str) -> dict:
+    return {
+        key: value // _NANOSECONDS_PER_SECOND * _NANOSECONDS_PER_SECOND
+        if key in clock_fields and type(value) is int else value
+        for key, value in data.items()
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +74,28 @@ class ExecutionView:
     activity: dict | None = None
     fulfillment: dict | None = None
     edition_identity: str | None = None
+    hierarchy: dict = field(default_factory=dict)
+    obligations: dict = field(default_factory=dict)
+    physical: dict = field(default_factory=dict)
+    timing: dict = field(default_factory=dict)
+    delivery: dict = field(default_factory=dict)
+    phases: dict = field(default_factory=dict)
+    same_state_revision: bool | None = None
     schema: str = 'stratbox-windows.execution/1'
+
+    def polling_snapshot(self) -> ExecutionView:
+        """Ignore elapsed subsecond changes when comparing periodic observations."""
+        timing = _polling_times(self.timing, 'elapsed_ns')
+        if timing.get('estimate'):
+            timing['estimate'] = _polling_times(timing['estimate'], 'age_ns')
+        activity = self.activity
+        if activity:
+            activity = {
+                **activity,
+                **{key: [_polling_times(row, 'elapsed_ns', 'age_ns') for row in activity[key]]
+                   for key in ('items', 'rows') if key in activity},
+            }
+        return replace(self, timing=timing, activity=activity)
 
     def to_dict(self) -> dict:
         return asdict(self)

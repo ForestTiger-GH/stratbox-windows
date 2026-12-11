@@ -22,7 +22,7 @@ def test_manifest_declares_connector_4_strategy_box_world() -> None:
     assert manifest['contract_version'] == '4.0'
     assert manifest['identity']['world_id'] == 'stratbox'
     assert manifest['identity']['world_name'] == 'Strategy Box'
-    assert manifest['identity']['world_version'] == '0.1.0'
+    assert manifest['identity']['world_version'] == '0.2.0'
     assert manifest['default_surface_id'] == 'desktop'
     assert set(manifest) == {
         'contract_version',
@@ -65,12 +65,12 @@ def test_manifest_declares_exact_python_projects_and_binding_graph() -> None:
     assert packages['stratbox_windows_package']['source_id'] == 'manifest_source'
     assert packages['stratbox_windows_package']['package_requirement'] == {
         'package_id': 'stratbox-windows',
-        'package_version': '0.1.0',
+        'package_version': '0.2.0',
     }
     assert packages['stratbox_core_package']['source_id'] == 'stratbox_core_source'
     assert packages['stratbox_core_package']['package_requirement'] == {
         'package_id': 'stratbox',
-        'package_version': '0.36.0',
+        'package_version': '0.37.0',
     }
     assert bindings['stratbox-core-python']['binding_profile'] == 'runtime_binding_python_distribution'
     assert bindings['stratbox-windows-python']['binding_profile'] == 'runtime_binding_python_distribution'

@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date
 from hashlib import sha256
 from pathlib import Path
-from threading import RLock
+from threading import Lock, RLock
 
 from stratbox.sdk import LocalProfile
 from stratbox.sdk.analytical import AnalyticalTaskHandle, AnalyticalWorkspace
 from stratbox.sdk.analytical.machine import (
-    analytical_progress_view, analytical_result_view, analytical_task_catalog, fulfillment_summary,
+    analytical_progress_view, analytical_result_view, analytical_task_catalog,
 )
 from stratbox.sdk.machine import progress_view, result_view
-from stratbox.sdk.machine_evidence import fulfillment_page_view
 
 from stratbox_windows.application.execution.models import (
     ActionRequest, ArtifactRef, ExecutionRef, ExecutionView, RunKind,
@@ -25,6 +24,33 @@ from stratbox_windows.application.execution.models import (
 class _ActiveRun:
     execution: ExecutionRef
     handle: object
+    lock: Lock = field(default_factory=Lock)
+
+
+def _progress_projection(execution: ExecutionRef, data: dict) -> ExecutionView:
+    if (data['schema'] != 'stratbox.progress/2' or data['run_id'] != execution.run_id
+            or data['action_id'] != execution.action_id or data['run_kind'] != execution.run_kind):
+        raise ValueError('Unexpected execution progress projection.')
+    logical, outcome, obligations = data['logical'], data['outcome'], data.get('obligations', {})
+    return ExecutionView(
+        execution=execution,
+        phase=outcome['phase'],
+        revision=logical['revision'],
+        execution_outcome=outcome.get('state'),
+        cancel_requested=outcome.get('cancellation_requested', False),
+        logical=logical,
+        coverage_status=obligations.get('coverage_status', data.get('coverage_status')),
+        coverage=obligations.get('coverage', data.get('coverage', {})),
+        fulfillment=data.get('fulfillment'),
+        hierarchy=data.get('hierarchy', {}),
+        obligations=obligations,
+        physical=data.get('physical', {}),
+        activity=data.get('activity'),
+        timing=data.get('timing', {}),
+        delivery=data.get('delivery', {}),
+        phases=data.get('phases', {}),
+        same_state_revision=data.get('same_state_revision'),
+    )
 
 
 class LocalExecutionClient:
@@ -37,6 +63,7 @@ class LocalExecutionClient:
         self._providers = dict(providers or {})
         self._profile: LocalProfile | None = None
         self._lock = RLock()
+        self._shutdown_lock = Lock()
         self._runs: dict[ExecutionRef, _ActiveRun] = {}
         self._results: dict[ExecutionRef, ExecutionView] = {}
         self._cases: dict[str, ExecutionRef] = {}
@@ -214,74 +241,92 @@ class LocalExecutionClient:
             raise ValueError('Результат относится к другой рабочей области.')
 
     def progress(self, execution: ExecutionRef) -> ExecutionView:
+        self._check_workspace(execution)
         with self._lock:
             final = self._results.get(execution)
             if final is not None:
                 return final
-            handle = self._runs[execution].handle
-            if isinstance(handle, AnalyticalTaskHandle):
-                data = analytical_progress_view(handle.progress())
-                return ExecutionView(execution, data['phase'], data['revision'], data['execution_outcome'],
-                                     data['cancel_requested'], data['logical'], coverage=data['coverage'])
+            active = self._runs[execution]
+        with active.lock:
+            with self._lock:
+                final = self._results.get(execution)
+            return final if final is not None else self._snapshot(active)
+
+    @staticmethod
+    def _snapshot(active: _ActiveRun) -> ExecutionView:
+        handle = active.handle
+        if isinstance(handle, AnalyticalTaskHandle):
+            data = analytical_progress_view(handle.progress(), limit=20)
+        else:
             data = progress_view(handle, limit=20)
-            snapshot = data['logical']
-            return ExecutionView(execution, snapshot['phase'], snapshot['revision'], snapshot['run_outcome'],
-                                 snapshot['cancel_requested'], snapshot['total'], activity=data['activity'])
+        return _progress_projection(active.execution, data)
 
     def cancel(self, execution: ExecutionRef) -> bool:
+        self._check_workspace(execution)
         with self._lock:
             active = self._runs.get(execution)
-            if active is None or active.handle.done():
-                return False
-            return bool(active.handle.cancel())
+        return bool(active and not active.handle.done() and active.handle.cancel())
 
     def _analytical_view(self, execution: ExecutionRef, raw) -> ExecutionView:
-        data = analytical_result_view(raw)
+        data = analytical_result_view(raw, limit=50, max_bytes=131072)
+        if data['run_id'] != execution.run_id or data['action_id'] != execution.action_id:
+            raise ValueError('Unexpected analytical result projection.')
+        progress = data.get('progress')
+        summary = _progress_projection(execution, progress) if progress else ExecutionView(execution, 'finished')
         artifacts = tuple(ArtifactRef(execution, row['name'], row['sha256'], row['size'], row['role'], row['primary'])
-                          for row in data['deliveries'] if row.get('available'))
-        return ExecutionView(execution, 'finished', execution_outcome=data['execution_outcome'],
-                             cancel_requested=data['execution_outcome'] == 'cancelled',
-                             coverage_status=data['coverage_status'], coverage=data['coverage'],
-                             deliveries=tuple(data['deliveries']), artifacts=artifacts,
-                             diagnostic_codes=tuple(data['diagnostic_codes']),
-                             fulfillment=data['fulfillment'], edition_identity=data['edition_identity'])
+                          for row in data['deliveries'] if row.get('available') is True)
+        return replace(summary, phase='finished', execution_outcome=data['execution_outcome'],
+                       cancel_requested=summary.cancel_requested or data['execution_outcome'] == 'cancelled',
+                       coverage_status=data['coverage_status'], coverage=data['coverage'],
+                       deliveries=tuple(data['deliveries']), artifacts=artifacts,
+                       diagnostic_codes=tuple(data['diagnostic_codes']),
+                       fulfillment=data['fulfillment'], edition_identity=data['edition_identity'])
 
     def result(self, execution: ExecutionRef) -> ExecutionView | None:
         return self._result(execution, wait=False)
 
     def _result(self, execution: ExecutionRef, *, wait: bool) -> ExecutionView | None:
+        self._check_workspace(execution)
         with self._lock:
-            self._check_workspace(execution)
-            if execution in self._results:
-                return self._results[execution]
+            final = self._results.get(execution)
+            if final is not None:
+                return final
             active = self._runs.get(execution)
-            if active is None:
-                return self.reopen(execution)
-            handle = active.handle
-            if not wait and not handle.done():
-                return None
+        if active is None:
+            return self.reopen(execution)
+        handle = active.handle
+        if not wait and not handle.done():
+            return None
+        with active.lock:
+            with self._lock:
+                final = self._results.get(execution)
+            if final is not None:
+                return final
             try:
                 raw = handle.result()
+            except Exception as error:
+                final = ExecutionView(execution, 'finished', execution_outcome='failed',
+                                      diagnostic_codes=(getattr(error, 'code', type(error).__name__),))
+            else:
                 if isinstance(handle, AnalyticalTaskHandle):
                     final = self._analytical_view(execution, raw)
                 else:
                     with raw:
-                        data = result_view(raw)
-                        fulfillment = None
-                        if data['fulfillment_available']:
-                            fulfillment = fulfillment_summary(fulfillment_page_view(raw.fulfillment(limit=25)))
-                        final = ExecutionView(execution, 'finished', execution_outcome=data['outcome'],
-                                              diagnostic_codes=raw.diagnostic_codes, fulfillment=fulfillment)
-            except Exception as error:
-                final = ExecutionView(execution, 'finished', execution_outcome='failed',
-                                      diagnostic_codes=(getattr(error, 'code', type(error).__name__),))
-            del self._runs[execution]
-            self._results[execution] = final
+                        summary = self._snapshot(active)
+                        data = result_view(raw, limit=20)
+                        final = replace(summary, phase='finished', execution_outcome=data['outcome'],
+                                        diagnostic_codes=raw.diagnostic_codes)
+            with self._lock:
+                self._results[execution] = final
+                del self._runs[execution]
             return final
 
     def reopen(self, execution: ExecutionRef) -> ExecutionView:
+        self._check_workspace(execution)
         with self._lock:
-            self._check_workspace(execution)
+            final = self._results.get(execution)
+            if final is not None:
+                return final
             if execution in self._runs:
                 raise RuntimeError('The execution is still owned by an active handle.')
             if execution.run_kind != 'analytical_task' or execution.output_scope is None:
@@ -333,15 +378,18 @@ class LocalExecutionClient:
             return self._verify(stream, artifact, keep_bytes=True)
 
     def close(self, *, cancel: bool = True) -> None:
-        with self._lock:
-            self._closed = True
-            active = tuple(self._runs.values())
-        if cancel:
-            for run in active:
-                run.handle.cancel()
-        for run in active:
-            self._result(run.execution, wait=True)
-        with self._lock:
-            if self._profile is not None:
-                self._profile.close(cancel=cancel)
-                self._profile = None
+        with self._shutdown_lock:
+            with self._lock:
+                self._closed = True
+                active = tuple(self._runs.values())
+            try:
+                if cancel:
+                    for run in active:
+                        run.handle.cancel()
+                for run in active:
+                    self._result(run.execution, wait=True)
+            finally:
+                with self._lock:
+                    profile, self._profile = self._profile, None
+                if profile is not None:
+                    profile.close(cancel=cancel)

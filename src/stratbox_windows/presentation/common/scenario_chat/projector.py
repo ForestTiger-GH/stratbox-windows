@@ -3,20 +3,28 @@ from __future__ import annotations
 from stratbox_windows.application.artifacts.store import ArtifactStore
 from stratbox_windows.application.cases.models import ScenarioRunCase
 from stratbox_windows.application.events.models import OperationalEvent
+from .execution import command_progress, execution_phase, result_details
 from .models import ScenarioArtifactLine, ScenarioChatMessage, ScenarioStepLine
 
 
 _STATUS_LABELS = {
     'prepared': 'Подготовлено',
+    'pending': 'В ожидании',
     'queued': 'В очереди',
     'running': 'Выполняется',
     'success': 'Завершено',
     'warning': 'С замечаниями',
     'failed': 'Ошибка',
     'cancelled': 'Отменено',
+    'skipped': 'Пропущено',
+    'interrupted': 'Наблюдение прервано',
     'info': 'Инфо',
     'error': 'Ошибка',
 }
+
+
+def status_label(status: str) -> str:
+    return _STATUS_LABELS.get(status, status)
 
 
 def _initial(value: str | None, fallback: str) -> str:
@@ -70,13 +78,19 @@ def project_case(
 ) -> ScenarioChatMessage:
     case_artifacts = artifacts.by_case(case.case_id)
     placement = 'outgoing' if current_user_id and case.author_id == current_user_id else 'incoming'
+    stage_label = case.current_stage or None
+    summary = case.message or ('Сценарий выполняется.' if case.status == 'running' else 'Сценарий подготовлен.')
+    if case.execution and case.execution.phase == 'finished':
+        summary = '\n'.join((summary, *result_details(case.execution)))
+    elif case.execution and case.status == 'running':
+        stage_label = ' · '.join(filter(None, (execution_phase(case.execution), command_progress(case.execution.logical))))
     return ScenarioChatMessage(
         message_id=case.case_id,
         message_kind='case',
         tone=case.status,
         title=case.scenario_title,
-        summary=case.message or ('Сценарий выполняется.' if case.status == 'running' else 'Сценарий подготовлен.'),
-        status_label=_STATUS_LABELS.get(case.status, case.status),
+        summary=summary,
+        status_label=status_label(case.status),
         status=case.status,
         author_label=case.author_label or 'Пользователь',
         timestamp_label=case.timestamp_label,
@@ -88,9 +102,9 @@ def project_case(
         avatar_palette_key=_case_avatar_palette_key(case),
         message_family='case',
         unread=case.unread,
-        stage_label=case.current_stage or None,
+        stage_label=stage_label,
         params_summary=case.short_params_text(),
-        steps=tuple(ScenarioStepLine(step.title, step.status, step.message) for step in case.steps),
+        steps=tuple(ScenarioStepLine(step.title, status_label(step.status), step.message) for step in case.steps),
         artifacts=tuple(ScenarioArtifactLine(item.name, item.path) for item in case_artifacts),
         source_case_id=case.case_id,
     )
@@ -108,7 +122,7 @@ def project_event(
         tone=event.status,
         title=event.title,
         summary=event.body,
-        status_label=_STATUS_LABELS.get(event.status, event.status),
+        status_label=status_label(event.status),
         status=event.status,
         author_label=event.author_label or default_author,
         timestamp_label=event.timestamp_label,

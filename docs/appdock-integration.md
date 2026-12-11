@@ -17,7 +17,7 @@ Manifest-bearing primary source:
 - содержит Connector Manifest;
 - содержит desktop surface;
 - содержит AppDock entrypoint;
-- объявляет Python project package `stratbox-windows@0.1.0`.
+- объявляет Python project package `stratbox-windows@0.2.0`.
 
 ### `stratbox`
 
@@ -25,7 +25,7 @@ Manifest-bearing primary source:
 
 - содержит предметное и инфраструктурное ядро;
 - объявляется через `source_requirements.stratbox_core_source`;
-- материализуется как отдельный Python project package `stratbox@0.36.0`;
+- материализуется как отдельный Python project package `stratbox@0.37.0`;
 - не содержит второго AppDock manifest и не конкурирует за роль authority.
 
 ## 3. Package и runtime binding graph
@@ -35,11 +35,11 @@ Connector объявляет два package:
 ```text
 stratbox_core_package
   source: stratbox_core_source
-  identity: stratbox@0.36.0
+  identity: stratbox@0.37.0
 
 stratbox_windows_package
   source: manifest_source
-  identity: stratbox-windows@0.1.0
+  identity: stratbox-windows@0.2.0
 ```
 
 Оба package подключаются через `runtime_binding_python_distribution`:

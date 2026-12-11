@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QMainWindow, QMessageBox, QVBoxLayout, QWidget
 
 from stratbox_windows.application.assignments.models import AssignmentRecord
 from stratbox_windows.application.events.models import OperationalEvent
+from stratbox_windows.application.execution.models import ExecutionRef
 from stratbox_windows.application.system.commands import build_diagnostics_text
 from stratbox_windows.runtime.bootstrap import AppRuntime
 from stratbox_windows.presentation.qt_desktop.dialogs.diagnostics_dialog import DiagnosticsDialog
@@ -21,7 +22,7 @@ class MainWindow(QMainWindow):
         self.context = runtime.context
         self._selected_scenario_id: str | None = runtime.context.user_config.last_scenario_id
         self._closing = False
-        self._last_run_id: str | None = None
+        self._last_execution: ExecutionRef | None = None
         self._build_ui()
         self._connect_runtime()
         self._seed_initial_state()
@@ -64,6 +65,7 @@ class MainWindow(QMainWindow):
         self.body.right_drawer.cancel_requested.connect(self.runtime.scenario_coordinator.cancel)
         self.runtime.scenario_coordinator.case_created.connect(self._on_case_created)
         self.runtime.scenario_coordinator.case_updated.connect(self._on_case_updated)
+        self.runtime.scenario_coordinator.case_progress.connect(self.body.right_drawer.case_panel.refresh_progress)
         self.runtime.scenario_coordinator.event_appended.connect(lambda *_: self._persist_and_refresh())
         self.runtime.scenario_coordinator.artifacts_created.connect(lambda *_: self._persist_and_refresh())
         self.runtime.scenario_coordinator.log_created.connect(lambda *_: self._persist_and_refresh())
@@ -210,12 +212,12 @@ class MainWindow(QMainWindow):
         self._persist_and_refresh()
 
     def _on_case_updated(self, case) -> None:
-        if case.execution and case.execution.execution.run_id != self._last_run_id:
-            self._last_run_id = case.execution.execution.run_id
+        execution = case.execution.execution if case.execution else None
+        if execution and execution != self._last_execution:
+            self._last_execution = execution
             self._persist_and_refresh()
-        else:
+        elif self.body.right_drawer.selected_case_id() == case.case_id:
             self.body.right_drawer.case_panel.refresh()
-            self.body.center_panel.refresh()
 
     def _open_artifact(self, path: str) -> None:
         artifact = self.runtime.artifact_store.by_path(path)

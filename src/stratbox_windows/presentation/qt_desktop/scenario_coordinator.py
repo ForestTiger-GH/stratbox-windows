@@ -23,6 +23,7 @@ from stratbox_windows.runtime.context import AppContext
 class ScenarioCoordinator(QObject):
     case_created = Signal(object)
     case_updated = Signal(object)
+    case_progress = Signal(object)
     event_appended = Signal(object)
     artifacts_created = Signal(object)
     log_created = Signal(object)
@@ -103,6 +104,7 @@ class ScenarioCoordinator(QObject):
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.case_updated.connect(self._handle_case_updated)
+        worker.case_progress.connect(self._handle_case_progress)
         worker.event_appended.connect(self._handle_event)
         worker.artifacts_created.connect(self._handle_artifacts)
         worker.log_created.connect(self._handle_log)
@@ -118,6 +120,10 @@ class ScenarioCoordinator(QObject):
     def _handle_case_updated(self, case: ScenarioRunCase) -> None:
         self._case_store.upsert(case)
         self.case_updated.emit(case)
+
+    def _handle_case_progress(self, case: ScenarioRunCase) -> None:
+        self._case_store.upsert(case)
+        self.case_progress.emit(case)
 
     def _handle_event(self, event: OperationalEvent) -> None:
         self._event_store.add(event)

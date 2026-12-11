@@ -59,6 +59,8 @@ def build_case_for_scenario(*, scenario: ScenarioSpec, context: AppContext, para
 
 def analytical_artifacts(case: ScenarioRunCase, workspace: Path, view: ExecutionView) -> list[ArtifactRecord]:
     execution = view.execution
+    if not view.artifacts or execution.output_scope is None:
+        return []
     output = workspace / execution.output_scope / execution.action_id / execution.run_id
     return [ArtifactRecord.from_path(str(output / ref.name), scenario_id=case.scenario_id,
               case_id=case.case_id, operation_id=execution.action_id, author_id=case.author_id,
@@ -75,16 +77,15 @@ def execution_message(view: ExecutionView) -> str:
     outcome = {'succeeded': 'Расчёт завершён.', 'partial': 'Расчёт завершён с частичным результатом.',
                'cancelled': 'Выполнение отменено.', 'unknown': 'Итог исполнения требует сверки.'}.get(
                    view.execution_outcome, 'Выполнение завершилось с ошибкой.')
-    coverage = {'complete': 'полное', 'partial': 'частичное', 'unknown': 'неизвестно',
-                'none': 'отсутствует', 'not_applicable': 'не применяется'}.get(view.coverage_status, 'недоступно')
     diagnostic = ', '.join(view.diagnostic_codes)
-    message = f'{outcome} Покрытие: {coverage}. Подтверждённых файлов: {len(view.artifacts)}.'
-    return f'{message} {diagnostic}' if diagnostic else message
+    return f'{outcome} {diagnostic}' if diagnostic else outcome
 
 
 def _run_analytical(operation: OperationSpec, *, context: AppContext, params: dict,
-                    case: ScenarioRunCase, client: ExecutionClient | None,
-                    cancelled: Callable[[], bool], update: CaseUpdated) -> OperationResult:
+                    case: ScenarioRunCase, step_id: str, client: ExecutionClient | None,
+                    cancelled: Callable[[], bool], update: CaseUpdated,
+                    progress_update: CaseUpdated) -> OperationResult:
+    case.execution = None
     workspace = context.workspace_root_path
     if client is None or workspace is None or not context.workspace_status.available:
         return OperationResult(False, 'Выберите доступную рабочую область.')
@@ -95,11 +96,12 @@ def _run_analytical(operation: OperationSpec, *, context: AppContext, params: di
             return OperationResult(False, ', '.join(preflight['diagnostic_codes']) or 'Запрос не прошёл проверку.')
         if cancelled():
             return OperationResult(False, 'Выполнение отменено.', details={'status': 'cancelled'})
-        execution = client.submit(request, case_id=case.case_id)
+        execution = client.submit(request, case_id=f'{case.case_id}:{step_id}')
     except (OSError, ValueError) as error:
         return OperationResult(False, str(error))
     case.execution = ExecutionView(execution, 'starting')
     update(case)
+    observed = case.execution
     cancellation_sent = False
     while True:
         if cancelled() and not cancellation_sent:
@@ -109,11 +111,11 @@ def _run_analytical(operation: OperationSpec, *, context: AppContext, params: di
         if final is not None:
             break
         case.execution = client.progress(execution)
-        case.current_stage = ('Отмена запрошена' if case.execution.cancel_requested else
-                              'Подтверждение результата' if case.execution.phase in {'finishing', 'finished'} else
-                              operation.title)
-        update(case)
-        sleep(0.25)
+        mark = case.execution.polling_snapshot()
+        if mark != observed:
+            observed = mark
+            progress_update(case)
+        sleep(0.5)
     case.execution = final
     status = execution_case_status(final)
     return OperationResult(status in {'success', 'warning'}, execution_message(final),
@@ -131,6 +133,7 @@ def run_scenario(
     on_event: EventEmitted,
     on_artifacts: ArtifactEmitted,
     on_log: LogEmitted,
+    on_case_progress: CaseUpdated | None = None,
     execution_client: ExecutionClient | None = None,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> ScenarioRunCase:
@@ -176,7 +179,9 @@ def run_scenario(
         step_params = _build_step_params(scenario_params=params, step=step_spec)
         if operation.analytical_task_id is not None:
             result = _run_analytical(operation, context=context, params=step_params, case=case,
-                                     client=execution_client, cancelled=cancelled, update=on_case_updated)
+                                     step_id=step_run.step_id, client=execution_client,
+                                     cancelled=cancelled, update=on_case_updated,
+                                     progress_update=on_case_progress or on_case_updated)
         else:
             result = run_operation(operation, context=context, params=step_params,
                                    scenario_id=scenario.id, case_id=case.case_id, step_id=step_run.step_id)
